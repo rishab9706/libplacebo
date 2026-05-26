@@ -50,6 +50,11 @@
 # include <libplacebo/vulkan.h>
 #endif
 
+#define COMP_MAX(x, y) ((x) > (y) ? (x) : (y))
+#define COMP_MAX3(x, y, z) COMP_MAX(COMP_MAX(x, y), z)
+#define COMP_MIN(x, y) ((x) < (y) ? (x) : (y))
+#define COMP_ABS(x) ((x) < 0 ? -(x) : (x))
+
 PL_LIBAV_API enum pl_color_system pl_system_from_av(enum AVColorSpace spc)
 {
     switch (spc) {
