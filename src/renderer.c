@@ -1287,7 +1287,8 @@ static void hdr_update_peak(struct pass_state *pass)
     if (params->color_map_params)
         metadata = params->color_map_params->metadata;
 
-    if (metadata && metadata != PL_HDR_METADATA_CIE_Y)
+    if (metadata && metadata != PL_HDR_METADATA_CIE_Y &&
+        metadata != PL_HDR_METADATA_DOLBYVISION)
         goto cleanup; // metadata will be unused
 
     const struct pl_color_map_params *cpars = params->color_map_params;
