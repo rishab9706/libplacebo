@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '422': 'add pl_hdr_metadata.dovi_trims',
       '421': 'add PL_HDR_METADATA_DOLBYVISION and use dovi_min_pq for tonemapping',
       '420': 'add pl_frame_interp_params.bicubic',
       '419': 'add pl_frame_interp_fast_params',
