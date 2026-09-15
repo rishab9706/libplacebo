@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '426': 'add pl_hdr_letterbox_offsets',
       '425': 'update pl_tone_map_constants for st2094-10-v2',
       '424': 'add pl_tone_map_st2094_10_v2',
       '423': 'add pl_color_map_params.dovi_trims',
