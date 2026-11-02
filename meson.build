@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '429': 'add pl_icc_params.vcgt_size',
       '428': 'add pl_icc_vcgt and pl_icc_params.use_vcgt',
       '427': 'add pl_color_map_params.saturation_map',
       '426': 'add pl_hdr_letterbox_offsets',
