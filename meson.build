@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '415': 'add pl_motion_estimate_frame.src_scale',
       '414': 'add pl_motion_estimate_params.scale',
       '413': 'add pl_motion_scale',
       '412': 'remove pl_motion_num_blocks',
