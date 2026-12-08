@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '417': 'add pl_frame_interp_params.scene_threshold',
       '416': 'generalize pl_motion_get_global_buf to an affine model',
       '415': 'add pl_motion_estimate_frame.src_scale',
       '414': 'add pl_motion_estimate_params.scale',
