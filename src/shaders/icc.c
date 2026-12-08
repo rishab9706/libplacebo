@@ -924,4 +924,9 @@ void pl_icc_encode(pl_shader sh, pl_icc_object icc, pl_shader_obj *lut_obj)
     pl_unreachable();
 }
 
+void pl_icc_vcgt(pl_shader sh, pl_icc_object icc, pl_shader_obj *lut_obj)
+{
+    pl_unreachable();
+}
+
 #endif
