@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '419': 'replace pl_frame_interp_params.scene_threshold by strength',
       '418': 'add pl_render_params.edge_feather',
       '417': 'add pl_frame_interp_params.scene_threshold',
       '416': 'generalize pl_motion_get_global_buf to an affine model',
