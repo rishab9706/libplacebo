@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '422': 'make pl_motion_get_global{,_buf} independent of the direction',
       '421': 'add pl_frame_interp_params.trace_steps',
       '420': 'add PL_FRAME_INTERP_GATHER',
       '419': 'replace pl_frame_interp_params.scene_threshold by strength',
