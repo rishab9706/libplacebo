@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '423': 'add pl_motion_estimate_params.quality_radius',
       '422': 'make pl_motion_get_global{,_buf} independent of the direction',
       '421': 'add pl_frame_interp_params.trace_steps',
       '420': 'add PL_FRAME_INTERP_GATHER',
