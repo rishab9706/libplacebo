@@ -2227,7 +2227,7 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
             // Obtain HF detail map from bicubic interpolation of LF features
             GLSL("vec2 lpos  = "$";                                 \n"
                  "vec2 lpt   = "$";                                 \n"
-                 "vec2 lsize = vec2(textureSize("$", 0));           \n"
+                 "vec2 lsize = vec2("$");                           \n"
                  "vec2 frac  = fract(lpos * lsize + vec2(0.5));     \n"
                  "vec2 frac2 = frac * frac;                         \n"
                  "vec2 inv   = vec2(1.0) - frac;                    \n"
@@ -2255,7 +2255,7 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
                  "float base = tone_map(highres);                   \n"
                  "float sharp = tone_map(lowres) + detail;          \n"
                  "ipt.x = clamp(mix(base, sharp, "$"), "$", "$");   \n",
-                 pos, pt, lowres,
+                 pos, pt, sh_tex_size(sh, lowres),
                  lowres, lowres, lowres, lowres,
                  SH_FLOAT(params->contrast_recovery),
                  SH_FLOAT(tone.output_min), SH_FLOAT_DYN(tone.output_max));
