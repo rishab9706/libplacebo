@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '426': 'add pl_frame_interp_fast_params',
       '425': 'replace PL_FRAME_INTERP_QUALITY/OCCLUSION by pl_frame_interp_params.visualize',
       '424': 'remove PL_MOTION_GLOBAL, pl_motion_get_global{,_buf} and PL_FRAME_INTERP_GLOBAL_MOTION',
       '423': 'add pl_motion_estimate_params.quality_radius',
