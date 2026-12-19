@@ -1267,6 +1267,9 @@ static void hdr_update_peak(struct pass_state *pass)
     if (!params->peak_detect_params || !pl_color_space_is_hdr(&pass->image.color))
         goto cleanup;
 
+    if (pl_hdr_metadata_equal(&pass->img.color.hdr, &pass->target.color.hdr))
+        goto cleanup;
+
     if (rr->errors & PL_RENDER_ERR_PEAK_DETECT)
         goto cleanup;
 
