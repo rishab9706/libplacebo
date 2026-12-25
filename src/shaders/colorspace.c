@@ -2371,11 +2371,11 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
                  SH_FLOAT(tone.output_min),
                  SH_FLOAT_DYN(PL_MAX(1e-6f, tone.output_min - tone.input_min)));
             
-            GLSL("float c3 = (i_orig * 4095.0 - 25.0) / 875.0;      \n"
-                 "c3 = clamp(c3, 0.0, 1.0);                         \n"
-                 "float d3 = 1.0 - c3;                              \n"
-                 "float mesopic_scale = 1.0 - (d3 * d3);            \n"
-                 "ipt.yz *= mesopic_scale;                          \n");
+            GLSL("vec2 c3 = vec2(i_orig, ipt.x);                            \n"
+                 "c3 = clamp((c3 * 4095.0 - 25.0) / 875.0, 0.0, 1.0);       \n"
+                 "float d3 = 1.0 - clamp(c3.x / max(1e-6, c3.y), 0.0, 1.0); \n"
+                 "float c4 = 1.0 - (d3 * d3);                               \n"
+                 "ipt.yz *= c4;                                             \n");
         }
     }
 
