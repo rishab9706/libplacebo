@@ -1184,7 +1184,6 @@ struct sh_color_map_obj {
     // Tone map state
     struct {
         struct pl_tone_map_params params;
-        float exposure;                     // last dynamic-target exposure
         pl_shader_obj lut;
     } tone;
 
@@ -1705,20 +1704,10 @@ static ident_t rect_pos(pl_shader sh, pl_rect2df rc)
 }
 
 static void visualize_tone_map(pl_shader sh, pl_rect2df rc, float alpha,
-                               const struct pl_tone_map_params *params,
-                               float exposure)
+                               const struct pl_tone_map_params *params)
 {
     pl_assert(params->input_scaling  == PL_HDR_PQ);
     pl_assert(params->output_scaling == PL_HDR_PQ);
-
-    // The exposure of the dynamic target applies after the curve, which maps
-    // into a virtual range. Draw both as the display receives them.
-    const float out_min = pl_hdr_rescale(PL_HDR_NITS, PL_HDR_PQ, exposure *
-        pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, params->output_min));
-    const float out_max = pl_hdr_rescale(PL_HDR_NITS, PL_HDR_PQ, exposure *
-        pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, params->output_max));
-    ident_t pq_eotf = sh_pq_eotf(sh, 1);
-    ident_t pq_eotf_inv = sh_pq_eotf_inv(sh, 1);
 
     GLSL("// Visualize tone mapping                 \n"
          "{                                         \n"
@@ -1733,7 +1722,7 @@ static void visualize_tone_map(pl_shader sh, pl_rect2df rc, float alpha,
          "float ymax = "$";                         \n"
          "float alpha = 0.8 * "$";                  \n"
          "vec3 viz = color.rgb;                     \n"
-         "float vv = "$"("$" * "$"(tone_map(pos.x))); \n"
+         "float vv = tone_map(pos.x);               \n"
          // Color based on region
          "if (pos.x < xmin || pos.x > xmax) {       \n" // outside source
          "} else if (pos.y < ymin || pos.y > ymax) {\n" // outside target
@@ -1770,10 +1759,9 @@ static void visualize_tone_map(pl_shader sh, pl_rect2df rc, float alpha,
          SH_FLOAT_DYN(params->input_min),
          SH_FLOAT_DYN(params->input_max),
          SH_FLOAT_DYN(params->input_avg),
-         SH_FLOAT_DYN(out_min),
-         SH_FLOAT_DYN(out_max),
-         SH_FLOAT_DYN(alpha),
-         pq_eotf_inv, SH_FLOAT_DYN(exposure), pq_eotf);
+         SH_FLOAT(params->output_min),
+         SH_FLOAT_DYN(params->output_max),
+         SH_FLOAT_DYN(alpha));
 }
 
 static void visualize_gamut_map(pl_shader sh, pl_rect2df rc,
@@ -1870,50 +1858,6 @@ static void visualize_gamut_map(pl_shader sh, pl_rect2df rc,
          lms2rgb_dst,
          0.5f / M_PI,
          lut);
-}
-
-static void ipt_convert(pl_shader sh, ident_t rgb2lms, ident_t lms2ipt,
-                        bool declare)
-{
-    ident_t pq_eotf_inv = sh_pq_eotf_inv(sh, 3);
-#pragma GLSL                                                                    \
-    @if (declare)                                                               \
-        vec3 lms, lmspq, ipt;                                                   \
-    lms = $rgb2lms * color.rgb;                                                 \
-    lmspq = $pq_eotf_inv(${const float: PL_COLOR_SDR_WHITE / 10000} * lms);     \
-    ipt = $lms2ipt * lmspq;
-}
-
-static void sample_feature_map(pl_shader sh, pl_tex feature_map)
-{
-    ident_t pos, pt;
-    ident_t lowres = sh_bind(sh, feature_map, PL_TEX_ADDRESS_CLAMP,
-                             PL_TEX_SAMPLE_LINEAR, "feature_map",
-                             NULL, &pos, &pt);
-    GLSL("vec2 lpos  = "$";                                 \n"
-         "vec2 lpt   = "$";                                 \n"
-         "vec2 lsize = vec2("$");                           \n"
-         "vec2 fpos  = fract(lpos * lsize + vec2(0.5));     \n"
-         "vec2 fpos2 = fpos * fpos;                         \n"
-         "vec2 inv   = vec2(1.0) - fpos;                    \n"
-         "vec2 inv2  = inv * inv;                           \n"
-         "vec2 w0 = 1.0/6.0 * inv2 * inv;                   \n"
-         "vec2 w1 = 2.0/3.0 - 0.5 * fpos2 * (2.0 - fpos);   \n"
-         "vec2 w2 = 2.0/3.0 - 0.5 * inv2  * (2.0 - inv);    \n"
-         "vec2 w3 = 1.0/6.0 * fpos2 * fpos;                 \n"
-         "vec4 g = vec4(w0 + w1, w2 + w3);                  \n"
-         "vec4 h = vec4(w1, w3) / g + inv.xyxy;             \n"
-         "h.xy -= vec2(2.0);                                \n"
-         "vec4 p = lpos.xyxy + lpt.xyxy * h;                \n"
-         "float l00 = textureLod("$", p.xy, 0.0).r;         \n"
-         "float l01 = textureLod("$", p.xw, 0.0).r;         \n"
-         "float l0 = mix(l01, l00, g.y);                    \n"
-         "float l10 = textureLod("$", p.zy, 0.0).r;         \n"
-         "float l11 = textureLod("$", p.zw, 0.0).r;         \n"
-         "float l1 = mix(l11, l10, g.y);                    \n"
-         "float luma = mix(l1, l0, g.x);                    \n",
-         pos, pt, sh_tex_size(sh, lowres),
-         lowres, lowres, lowres, lowres);
 }
 
 static void fill_tone_lut(void *data, const struct sh_lut_params *params)
@@ -2047,73 +1991,6 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
         // quite common for Dolby Vision content.
         tone.input_max = PL_MAX(tone.input_max, tone.output_max);
         tone.input_min = PL_MIN(tone.input_min, tone.output_min);
-
-        // The curve must cover the tone mapping metric's actual range, not
-        // just the luminance range. Chromatic content carries channel values
-        // far above its CIE Y.
-        const float scene_max = PL_MAX(src.hdr.scene_max[0],
-                PL_MAX(src.hdr.scene_max[1], src.hdr.scene_max[2]));
-        if (scene_max > 0) {
-            tone.input_max = PL_MAX(tone.input_max,
-                pl_hdr_rescale(PL_HDR_NITS, tone.input_scaling, scene_max));
-        }
-    }
-
-    // Physical output floor: under an active dynamic target the curve maps
-    // into a virtual range, and the display black adaptation must keep
-    // referring to the display's real range.
-    const float out_min_phys = tone.output_min;
-    float dt_exposure = 1.0f;
-
-    float scene_avg = src.hdr.scene_avg;
-    if (!(scene_avg > 0) && src.hdr.avg_pq_y > 0)
-        scene_avg = pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, src.hdr.avg_pq_y);
-
-    // Tone map into a virtual target T between the display peak P and the
-    // source peak S, and apply the remaining P/T factor as a pure exposure
-    // change in the gain. An exposure change scales the entire image
-    // linearly: trading some average brightness buys headroom for the tone
-    // mapping and the highlights, which gives far better results than
-    // compressing e.g. a 10000 nits source directly into a 203 nits target.
-    if (obj && scene_avg > 0 && !params->inverse_tone_mapping &&
-        tone.input_max > tone.output_max + 1e-4f)
-    {
-        // Smooth maximum of the display peak and a fixed perceptual (PQ)
-        // distance below the scene average: scenes that fit the display
-        // render statically, and only content whose average genuinely
-        // exceeds the display trades brightness for headroom, bounding how
-        // far a bright scene may drift from its native brightness.
-        const float dt_dim = 0.09f, dt_soft = 0.04f;
-        const float p_pq = tone.output_max;
-        const float s_pq = tone.input_max;
-        const float p_nits = pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, p_pq);
-        const float f_pq = pl_hdr_rescale(PL_HDR_NITS, PL_HDR_PQ, scene_avg);
-        const float dt_u = p_pq;
-        const float dt_v = f_pq - dt_dim;
-        const float t_pq =
-            PL_CLAMP(0.5f * (dt_u + dt_v) +
-                     hypotf(0.5f * (dt_u - dt_v), dt_soft),
-                     p_pq, s_pq);
-        if (t_pq > p_pq + 1e-4f && t_pq < s_pq - 1e-4f) {
-            const float t_nits = pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, t_pq);
-            dt_exposure = p_nits / t_nits;
-            tone.output_max = t_pq;
-
-            // Keep the black-point compensation inside the virtual curve,
-            // with the floor pre-divided by the exposure so it lands on the
-            // display black after the exposure applies. The curve then
-            // redistributes shadow range perceptually.
-            tone.output_min = pl_hdr_rescale(PL_HDR_NITS, PL_HDR_PQ,
-                pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, out_min_phys) /
-                dt_exposure);
-
-            if (fabsf(dt_exposure - obj->tone.exposure) > 1e-3f) {
-                PL_DEBUG(sh, "Dynamic tone map target: %.0f nits "
-                         "(display %.0f nits, exposure %.3fx, "
-                         "scene avg %.1f nits)",
-                         t_nits, p_nits, dt_exposure, scene_avg);
-            }
-        }
     }
 
     const int *lut3d_size_def = pl_color_map_default_params.lut3d_size;
@@ -2207,8 +2084,7 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
         can_fast = true;
     }
 
-    bool need_tone_map = !pl_tone_map_params_noop(&tone) ||
-                         dt_exposure != 1.0f;
+    bool need_tone_map = !pl_tone_map_params_noop(&tone);
     bool need_gamut_map = !pl_gamut_map_params_noop(&gamut);
     bool need_trims = tone.hdr.num_dovi_trims && 
                       pl_hdr_rescale(tone.output_scaling, PL_HDR_NITS, tone.output_max) < tone.hdr.max_luma &&
@@ -2254,46 +2130,18 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
         rgb2lms = pl_ipt_rgb2lms(src_space);
     }
 
-    // Mastering-peak soft clip: reproduce the as-mastered appearance by
-    // folding per-channel excursions above the mastering display's peak
-    // back toward it.
-    float mclip = PL_CLAMP(params->mastering_clip, 0.0f, 1.0f);
-    const float master_nits = args->src.hdr.max_luma;
-    if (mclip > 0.0f && master_nits > 0.0f && master_nits < 9999.0f &&
-        obj && obj->peak.max_y_pq > 0.0f)
-    {
-        // Trust the mastering peak only while the measured scene luminance
-        // stays below it; badly mastered content with wrong metadata would
-        // otherwise be clipped. The trust fades out continuously as the
-        // measurement exceeds the peak, and the measurement is already
-        // temporally smoothed, so a scene brightening past the peak (or a
-        // fade-in ending above it) cannot toggle the clip on and off.
-        const float measured =
-            pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, obj->peak.max_y_pq);
-        mclip *= 1.0f - pl_smoothstep(1.1f, 1.4f, measured / master_nits);
-    } else {
-        mclip = 0.0f;
-    }
-    if (mclip > 1e-3f) {
-        const float knee = 0.95f; // fraction of the peak where rolloff starts
-        const float m_norm = pl_hdr_rescale(PL_HDR_NITS, PL_HDR_NORM, master_nits);
-        #pragma GLSL /* mastering-peak soft clip */                             \
-        {                                                                       \
-        vec3 mcn = color.rgb * ${dynamic float: 1.0f / m_norm};                 \
-        vec3 mct = max(mcn - vec3(${float: knee}), 0.0) *                       \
-                   ${float: 1.0f / (1.0f - knee)};                              \
-        mcn = min(mcn, vec3(${float: knee})) +                                  \
-              ${float: 1.0f - knee} * mct / (1.0 + mct);                        \
-        color.rgb = mix(color.rgb, ${dynamic float: m_norm} * mcn,              \
-                        ${dynamic float: mclip});                               \
-        }
-    }
-
     // Full path: convert input from normalized RGB to IPT
-    ident_t rgb2lms_i = SH_MAT3(rgb2lms);
-    ipt_convert(sh, rgb2lms_i, lms2ipt, true);
-    GLSL("float i_orig = ipt.x; \n"
-         "float S = length(ipt.yz); \n");
+    ident_t pq_eotf_inv = sh_pq_eotf_inv(sh, 3);
+    GLSL("color.rgb *= %f;                          \n"
+         "vec3 lms = "$" * color.rgb;               \n"
+         "vec3 lmspq = "$"(lms);                    \n"
+         "vec3 ipt = "$" * lmspq;                   \n"
+         "float i_orig = ipt.x;                     \n"
+         "float S = length(ipt.yz);                 \n",
+         PL_COLOR_SDR_WHITE / 10000,
+         SH_MAT3(rgb2lms),
+         pq_eotf_inv,
+         lms2ipt);
 
     if (params->show_clipping) {
         const float eps = 1e-6f;
@@ -2337,7 +2185,7 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
                  SH_FLOAT_DYN(gain / scale),
                  SH_FLOAT_DYN(-gain / scale * tone.input_min),
                  SH_FLOAT_DYN(tone.output_max - tone.output_min),
-                 SH_FLOAT_DYN(tone.output_min));
+                 SH_FLOAT(tone.output_min));
 
             GLSL("#define tone_map(x) ("$"(x)) \n", linfun);
 
@@ -2357,7 +2205,6 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
                 .priv       = &tone,
             ));
             obj->tone.params = tone;
-            obj->tone.exposure = dt_exposure;
             if (!lut) {
                 SH_FAIL(sh, "Failed generating tone-mapping LUT!");
                 return;
@@ -2371,88 +2218,52 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
         }
 
         bool need_recovery = tone.input_max >= tone.output_max;
-        // Tone application in the cone (LMS) stage of the IPT model. The
-        // curve is evaluated per cone channel, and the resulting cone
-        // ratios are blended between the source's (chromaticity
-        // preserving) and the converged result (the film response, which
-        // whitens compressed emissive gradients along physiologically
-        // plausible paths) by `film_strength`. Below the knee the curve
-        // is linear, so both endpoints coincide and the application is
-        // exact regardless of strength.
-        const bool use_cr = need_recovery && params->contrast_recovery &&
-                            args->feature_map;
-        if (use_cr)
-            sample_feature_map(sh, args->feature_map);
+        if (need_recovery && params->contrast_recovery && args->feature_map) {
+            ident_t pos, pt;
+            ident_t lowres = sh_bind(sh, args->feature_map, PL_TEX_ADDRESS_CLAMP,
+                                     PL_TEX_SAMPLE_LINEAR, "feature_map",
+                                     NULL, &pos, &pt);
 
-        const float flare_nits =
-            pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, tone.output_min);
-        const float flare_frac = flare_nits / 10000.0f;
-        const float film_str = PL_CLAMP(params->film_strength, 0.0f, 2.0f);
-        const pl_matrix3x3 lms2rgb_src = pl_ipt_lms2rgb(src_space);
+            // Obtain HF detail map from bicubic interpolation of LF features
+            GLSL("vec2 lpos  = "$";                                 \n"
+                 "vec2 lpt   = "$";                                 \n"
+                 "vec2 lsize = vec2("$");                           \n"
+                 "vec2 fpos  = fract(lpos * lsize + vec2(0.5));     \n"
+                 "vec2 fpos2 = fpos * fpos;                         \n"
+                 "vec2 inv   = vec2(1.0) - fpos;                    \n"
+                 "vec2 inv2  = inv * inv;                           \n"
+                 "vec2 w0 = 1.0/6.0 * inv2 * inv;                   \n"
+                 "vec2 w1 = 2.0/3.0 - 0.5 * fpos2 * (2.0 - fpos);   \n"
+                 "vec2 w2 = 2.0/3.0 - 0.5 * inv2  * (2.0 - inv);    \n"
+                 "vec2 w3 = 1.0/6.0 * fpos2 * fpos;                 \n"
+                 "vec4 g = vec4(w0 + w1, w2 + w3);                  \n"
+                 "vec4 h = vec4(w1, w3) / g + inv.xyxy;             \n"
+                 "h.xy -= vec2(2.0);                                \n"
+                 "vec4 p = lpos.xyxy + lpt.xyxy * h;                \n"
+                 "float l00 = textureLod("$", p.xy, 0.0).r;         \n"
+                 "float l01 = textureLod("$", p.xw, 0.0).r;         \n"
+                 "float l0 = mix(l01, l00, g.y);                    \n"
+                 "float l10 = textureLod("$", p.zy, 0.0).r;         \n"
+                 "float l11 = textureLod("$", p.zw, 0.0).r;         \n"
+                 "float l1 = mix(l11, l10, g.y);                    \n"
+                 "float luma = mix(l1, l0, g.x);                    \n"
+                 // Mix low-resolution tone mapped image with high-resolution
+                 // tone mapped image according to desired strength.
+                 "float highres = clamp(ipt.x, 0.0, 1.0);           \n"
+                 "float lowres = clamp(luma, 0.0, 1.0);             \n"
+                 "float detail = highres - lowres;                  \n"
+                 "float base = tone_map(highres);                   \n"
+                 "float sharp = tone_map(lowres) + detail;          \n"
+                 "ipt.x = clamp(mix(base, sharp, "$"), "$", "$");   \n",
+                 pos, pt, sh_tex_size(sh, lowres),
+                 lowres, lowres, lowres, lowres,
+                 SH_FLOAT(params->contrast_recovery),
+                 SH_FLOAT(tone.output_min), SH_FLOAT_DYN(tone.output_max));
 
-        const struct pl_tone_map_constants *tc = &tone.constants;
-        float knee = tone.input_avg ? tone.input_avg
-                   : PL_MIX(tone.input_min, tone.input_max, tc->knee_default);
-        knee = PL_CLAMP(knee,
-            PL_MIX(tone.input_min, tone.input_max, tc->knee_minimum),
-            PL_MIX(tone.input_min, tone.input_max, tc->knee_maximum));
-        const float knee_in  = pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS,
-                                              knee) / 10000.0f;
-        const float knee_out = pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS,
-            pl_tone_map_sample(knee, &tone)) / 10000.0f;
-        const float knee_gain = fmaxf(knee_out - flare_frac, 1e-9f) /
-                                fmaxf(knee_in, 1e-9f);
+        } else {
 
-        ident_t pq_eotf3 = sh_pq_eotf(sh, 3);
-        ident_t pq_eotf1 = sh_pq_eotf(sh, 1);
-        ident_t pq_eotf_inv1 = sh_pq_eotf_inv(sh, 1);
-#pragma GLSL /* tone mapping */                                             \
-        @if (use_cr) {                                                      \
-            /* Detail-preserving recovery: shift down to the low-frequency  \
-             * level, tone map there, re-add the detail. */                 \
-            float tm_d = clamp(ipt.x, 0.0, 1.0) -                           \
-                         clamp(luma, 0.0, 1.0);                             \
-            vec3 tm_lo = clamp(lmspq - vec3(tm_d), 0.0, 1.0);               \
-            vec3 tm_o = mix(vec3(tone_map(lmspq.x), tone_map(lmspq.y),      \
-                                 tone_map(lmspq.z)),                        \
-                            vec3(tone_map(tm_lo.x), tone_map(tm_lo.y),      \
-                                 tone_map(tm_lo.z)) + (lmspq - tm_lo),      \
-                            ${float: params->contrast_recovery});           \
-            tm_o = clamp(tm_o, ${dynamic float: tone.output_min},           \
-                         ${dynamic float: tone.output_max});                \
-        @} else {                                                           \
-            vec3 tm_o = vec3(tone_map(lmspq.x), tone_map(lmspq.y),          \
-                             tone_map(lmspq.z));                            \
-        @}                                                                  \
-        tm_o = $pq_eotf3(tm_o);                                             \
-        /* Chromaticity-preserving endpoint: the maximum RGB channel's      \
-         * gain, so the output channel range is bounded by the curve for    \
-         * any hue */                                                       \
-        float tm_lx = clamp(${const float: PL_COLOR_SDR_WHITE / 10000.0} *  \
-                            max(color.r, max(color.g, color.b)), 0.0, 1.0); \
-        float tm_vx = $pq_eotf_inv1(tm_lx);                                 \
-        float tm_ox = $pq_eotf1(tone_map(tm_vx));                           \
-        float tm_fl = ${dynamic float: flare_frac};                         \
-        float tm_ga = max(tm_ox - tm_fl, 0.0) / max(tm_lx, 1e-9);           \
-        /* The film response weight, per cone channel: proportional to the  \
-         * cone's own source ratio, ramping to the full response as the     \
-         * shoulder attenuation deepens. */                                 \
-        float tm_u = tm_lx > ${dynamic float: knee_in}                      \
-            ? clamp(1.0 - tm_ga * ${dynamic float: 1.0f / knee_gain}, 0.0, 1.0) \
-            : 0.0;                                                          \
-        tm_u *= tm_u;                                                       \
-        vec3 tm_s = clamp(lms * (1.0 /                                      \
-                          max(max(lms.x, max(lms.y, lms.z)), 1e-9)),        \
-                          0.0, 1.0);                                        \
-        vec3 tm_w = ${const float: film_str} * mix(tm_s, vec3(1.0), tm_u);  \
-        vec3 tm_r = mix(lms * (tm_ga *                                      \
-                               ${const float: PL_COLOR_SDR_WHITE / 10000.0}),\
-                        tm_o - vec3(tm_fl), tm_w);                          \
-        float tm_e = ${dynamic float: dt_exposure * 10000.0f / PL_COLOR_SDR_WHITE}; \
-        color.rgb = tm_e * (${SH_MAT3(lms2rgb_src)} *                       \
-                            (vec3(tm_fl) + tm_r));
-
-        ipt_convert(sh, rgb2lms_i, lms2ipt, false);
+            GLSL("ipt.x = tone_map(ipt.x); \n");
+        }
     }
 
     float slope = 1.0f, power = 1.0f,  offset = 0.0f;
@@ -2693,7 +2504,7 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
     if (need_tone_map) {
         if (params->visualize_lut) {
             float alpha = need_gamut_map ? powf(cosf(params->visualize_theta), 5.0f) : 1.0f;
-            visualize_tone_map(sh, params->visualize_rect, alpha, &tone, dt_exposure);
+            visualize_tone_map(sh, params->visualize_rect, alpha, &tone);
         }
         GLSL("#undef tone_map \n");
     }
