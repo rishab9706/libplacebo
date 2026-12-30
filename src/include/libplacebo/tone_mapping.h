@@ -117,6 +117,13 @@ struct pl_tone_map_constants {
     // For linear methods (linear, linearlight), this controls the linear
     // exposure/gain applied to the image. (0,10]
     float exposure;
+
+    // For the ST2094-10-v2 function: controls the highlight/shadow contrast
+    // preservation and the cutoff point for mid-tone adaptation.
+    float highlight_contrast; // (0,1)
+    float shadow_contrast;    // (0,1)
+    float contrast_factor;    // [0.5,2]
+    float cutoff;             // (0,1)
 };
 
 #define PL_TONE_MAP_CONSTANTS  \
@@ -131,7 +138,11 @@ struct pl_tone_map_constants {
     .spline_shoulder   = 0.15f,\
     .reinhard_contrast = 0.5f, \
     .linear_knee       = 0.3f, \
-    .exposure          = 1.0f,
+    .exposure          = 1.0f, \
+    .highlight_contrast = 0.5f, \
+    .shadow_contrast    = 0.5f, \
+    .contrast_factor    = 1.0f, \
+    .cutoff             = 0.5f,
 
 struct pl_tone_map_params {
     // If `function` is NULL, defaults to `pl_tone_map_clip`.

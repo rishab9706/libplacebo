@@ -37,6 +37,10 @@ static void fix_constants(struct pl_tone_map_constants *c)
     c->reinhard_contrast = fclampf(c->reinhard_contrast, eps, 1.0f - eps);
     c->linear_knee       = fclampf(c->linear_knee, eps, 1.0f - eps);
     c->exposure          = fclampf(c->exposure, eps, 10.0f);
+    c->highlight_contrast = fclampf(c->highlight_contrast, eps, 1.0f - eps);
+    c->shadow_contrast    = fclampf(c->shadow_contrast, eps, 1.0f - eps);
+    c->contrast_factor    = fclampf(c->contrast_factor, 0.5f + eps, 2.0f - eps);
+    c->cutoff             = fclampf(c->cutoff, eps, 1.0f - eps);
 }
 
 static inline bool constants_equal(const struct pl_tone_map_constants *a,
@@ -83,7 +87,8 @@ void pl_tone_map_params_infer(struct pl_tone_map_params *par)
 
     if (par->param) {
         // Backwards compatibility for older API
-        if (par->function == &pl_tone_map_st2094_40 || par->function == &pl_tone_map_st2094_10)
+        if (par->function == &pl_tone_map_st2094_40 || par->function == &pl_tone_map_st2094_10 ||
+            par->function == &pl_tone_map_st2094_10_v2)
             par->constants.knee_adaptation = par->param;
         if (par->function == &pl_tone_map_bt2390)
             par->constants.knee_offset = par->param;
@@ -468,50 +473,67 @@ const struct pl_tone_map_function pl_tone_map_st2094_10 = {
 
 static void st2094_10_v2(float *lut, const struct pl_tone_map_params *params)
 {
-    float src_knee, dst_knee;
-    st2094_pick_knee(&src_knee, &dst_knee, params);
-
     float x1 = params->input_min;
     float x3 = params->input_max;
-    float x2 = src_knee;
+    float x2 = fclampf(params->input_avg,
+                    PL_MIX(x1, x3, params->constants.knee_minimum),
+                    PL_MIX(x1, x3, params->constants.knee_maximum));
 
-    float y2 = dst_knee;
-    // Adjust y1 and y3 based on y2                                                                                   
-    float y3 = fminf(y2 + x3 - x2, params->output_max);                                                                      
+    const float target_min = params->output_min;
+    const float target_max = params->output_max;
+    const float tdr = target_max - target_min;
+
+    const float mid_loc = (x2 - target_min) / tdr;
+    const float headroom = (x3 - x2) / tdr;
+    const float tailroom = (x2 - x1) / tdr;
+
+    const float preservation_head = params->constants.highlight_contrast;
+    const float preservation_tail = params->constants.shadow_contrast;
+    const float cutoff = params->constants.cutoff;
+
+    const float offset_head = fminf(fmaxf(0.0f, mid_loc - cutoff) * tdr,
+                                    fmaxf(0.0f, headroom * preservation_head + mid_loc - 1.0f) * tdr);
+    const float offset_tail = fminf(fmaxf(0.0f, cutoff - mid_loc) * tdr,
+                                    fmaxf(0.0f, tailroom * preservation_tail - mid_loc) * tdr);
+
+    float y2 = x2 - offset_head + offset_tail;
+
+    // Adjust y1 and y3 based on y2
+    float y3 = fminf(y2 + x3 - x2, params->output_max);
     float y1 = fmaxf(y2 - x2 + x1, params->output_min);
 
-    const float max_min_slope = 3.0f * (y2 - y1) / (x2 - x1);                                                                 
-    const float max_max_slope = 3.0f * (y3 - y2) / (x3 - x2);      
-                                                                                                      
-    const float tail_ratio = (y2 - y1) / (x2 - x1);                                                                           
-    const float slope_min = fminf(max_min_slope, tail_ratio * tail_ratio);                                                    
-                                                                                                                                
-    const float head_ratio = (y3 - y2) / (x3 - x2);                                                                           
-    const float slope_max = fminf(max_max_slope, fminf(1.0f, head_ratio * head_ratio * head_ratio * head_ratio));                                                                                                                                                                            
-    const float slope_mid = fminf(max_min_slope, fminf(max_max_slope, 1.0f - x2 + y2));                  
-                                                                                                                                                                                         
-    FOREACH_LUT(lut, x) {                                                                                                     
-        if (x <= x1) {                                                                                                                                                                                               
-            x = y1 + (x - x1) * slope_min;                                                                                    
-        }                                                                                                                     
-        else if (x <= x2) {                                                                                                                                                                                     
-            float t = (x - x1) / (x2 - x1);                                                                                   
-            float t2 = t * t;                                                                                                 
-            float t3 = t2 * t;                                                                                                
-            x = (2.0f * t3 - 3.0f * t2 + 1.0f) * y1 +                                                                         
-                (t3 - 2.0f * t2 + t) * (x2 - x1) * slope_min + 
-                (-2.0f * t3 + 3.0f * t2) * y2 + 
+    const float max_min_slope = 3.0f * (y2 - y1) / (x2 - x1);
+    const float max_max_slope = 3.0f * (y3 - y2) / (x3 - x2);
+
+    const float tail_ratio = (y2 - y1) / (x2 - x1);
+    const float slope_min = fminf(max_min_slope, tail_ratio * tail_ratio);
+
+    const float head_ratio = (y3 - y2) / (x3 - x2);
+    const float slope_max = fminf(max_max_slope, fminf(1.0f, head_ratio * head_ratio * head_ratio * head_ratio));
+    const float slope_mid = fminf(max_min_slope, fminf(max_max_slope, params->constants.contrast_factor * (1.0f - x2 + y2)));
+
+    FOREACH_LUT(lut, x) {
+        if (x <= x1) {
+            x = y1 + (x - x1) * slope_min;
+        }
+        else if (x <= x2) {
+            float t = (x - x1) / (x2 - x1);
+            float t2 = t * t;
+            float t3 = t2 * t;
+            x = (2.0f * t3 - 3.0f * t2 + 1.0f) * y1 +
+                (t3 - 2.0f * t2 + t) * (x2 - x1) * slope_min +
+                (-2.0f * t3 + 3.0f * t2) * y2 +
                 (t3 - t2) * (x2 - x1) * slope_mid;
-        } 
+        }
         else if (x < x3) {
             float t = (x - x2) / (x3 - x2);
             float t2 = t * t;
             float t3 = t2 * t;
-            x = (2.0f * t3 - 3.0f * t2 + 1.0f) * y2 + 
-                (t3 - 2.0f * t2 + t) * (x3 - x2) * slope_mid + 
-                (-2.0f * t3 + 3.0f * t2) * y3 + 
+            x = (2.0f * t3 - 3.0f * t2 + 1.0f) * y2 +
+                (t3 - 2.0f * t2 + t) * (x3 - x2) * slope_mid +
+                (-2.0f * t3 + 3.0f * t2) * y3 +
                 (t3 - t2) * (x3 - x2) * slope_max;
-        } 
+        }
         else {
             x = y3 + (x - x3) * slope_max;
         }
