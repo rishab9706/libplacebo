@@ -434,7 +434,10 @@ struct pl_hdr_bezier {
     uint8_t num_anchors;
 };
 
-// Dolby Vision l2 trims
+// Dolby Vision / SMPTE ST 2094-10 L2 trim pass metadata. Values are
+// normalized such that target_max_pq is in PQ (0-1), and the trim
+// parameters are centered around their identity values (slope/power = 1.0,
+// offset/saturation_gain/chroma_weight = 0.0).
 struct pl_hdr_dovi_trims {
     float target_max_pq;
     float trim_slope;
@@ -486,6 +489,7 @@ struct pl_hdr_metadata {
     float dovi_max_pq;              // Dolby Vision maximum PQ luminance (in PQ, 0-1)
     float dovi_avg_pq;              // Dolby Vision averaged PQ luminance (in PQ, 0-1)
     float dovi_min_pq;              // Dolby Vision minimum PQ luminance (in PQ, 0-1)
+    // Dolby Vision / SMPTE ST 2094-10 L2 trims, sorted ascending by target_max_pq
     struct pl_hdr_dovi_trims dovi_trims[8];
     int num_dovi_trims;
     struct pl_hdr_letterbox_offsets active_area_offset; // Dolby vision level 5 active area offsets

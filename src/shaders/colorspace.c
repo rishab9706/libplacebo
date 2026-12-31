@@ -2274,12 +2274,13 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
         const struct pl_hdr_dovi_trims *t2 = NULL;
 
         for (int i = 0; i < tone.hdr.num_dovi_trims; i++) {
-            if (tone.hdr.dovi_trims[i].target_max_pq <= output_max_pq)
-                t1 = &tone.hdr.dovi_trims[i];
-            if (tone.hdr.dovi_trims[i].target_max_pq >= output_max_pq) {
-                t2 = &tone.hdr.dovi_trims[i];
-                break;
-            }
+            const struct pl_hdr_dovi_trims *trim = &tone.hdr.dovi_trims[i];
+            if (trim->target_max_pq <= output_max_pq &&
+                (!t1 || trim->target_max_pq > t1->target_max_pq))
+                t1 = trim;
+            if (trim->target_max_pq >= output_max_pq &&
+                (!t2 || trim->target_max_pq < t2->target_max_pq))
+                t2 = trim;
         }
 
         // Case 1: output max is lower than all targets                                                                       
