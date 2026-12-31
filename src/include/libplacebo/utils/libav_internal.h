@@ -961,6 +961,23 @@ static bool pl_avdovi_mapping_nlq_is_trivial(const AVDOVIRpuDataHeader *header,
            pl_avdovi_nlq_is_trivial(header, &mapping->nlq[2]);
 }
 
+PL_LIBAV_API void pl_dovi_area_offset_from_av(struct pl_rect2df *out,
+                                              const AVDOVIMetadata *data)
+{
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 12, 100)
+    if (!data || !out)
+        return;
+
+    const AVDOVIDmData *dovi_ext_l5;
+    if (dovi_ext_l5 = av_dovi_find_level(data, 5)) {
+        out->x0 = dovi_ext_l5->l5.left_offset;
+        out->x1 = dovi_ext_l5->l5.right_offset;
+        out->y0 = dovi_ext_l5->l5.top_offset;
+        out->y1 = dovi_ext_l5->l5.bottom_offset;
+    }
+#endif
+}
+
 PL_LIBAV_API void pl_map_dovi_metadata(struct pl_dovi_metadata *out,
                                        const AVDOVIMetadata *data)
 {
