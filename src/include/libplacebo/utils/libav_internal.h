@@ -1080,6 +1080,40 @@ PL_LIBAV_API void pl_map_avdovi_metadata(struct pl_color_space *color,
         color->hdr.dovi_avg_pq = (dovi_ext_l1->l1.avg_pq + avg_pq_offset) / 4095.0f;
         color->hdr.dovi_min_pq = (dovi_ext_l1->l1.min_pq + min_pq_offset) / 4095.0f;
     }
+
+    // Level 2 blocks may appear multiple times, once per target display.
+    int num_trims = 0;
+    for (int i = 0; i < metadata->num_ext_blocks; i++) {
+        const AVDOVIDmData *ext = av_dovi_get_ext(metadata, i);
+        if (ext->level != 2 ||
+            num_trims >= FF_ARRAY_ELEMS(color->hdr.dovi_trims))
+            continue;
+
+        struct pl_hdr_dovi_trims *trim = &color->hdr.dovi_trims[num_trims++];
+        trim->target_max_pq = ext->l2.target_max_pq / 4095.0f;
+        trim->trim_slope = ext->l2.trim_slope / 4096.0f + 0.5f;
+        trim->trim_offset = ext->l2.trim_offset / 4096.0f - 0.5f;
+        trim->trim_power = ext->l2.trim_power / 4096.0f + 0.5f;
+        trim->trim_saturation_gain = ext->l2.trim_saturation_gain / 4096.0f - 0.5f;
+        trim->trim_chroma_weight = ext->l2.trim_chroma_weight / 4096.0f - 0.5f;
+    }
+
+    if (num_trims) {
+        color->hdr.num_dovi_trims = num_trims;
+
+        // Sort trims by target_max_pq
+        for (int i = 1; i < num_trims; i++) {
+            struct pl_hdr_dovi_trims tmp = color->hdr.dovi_trims[i];
+            int j = i;
+            while (j > 0 &&
+                   color->hdr.dovi_trims[j - 1].target_max_pq > tmp.target_max_pq)
+            {
+                color->hdr.dovi_trims[j] = color->hdr.dovi_trims[j - 1];
+                j--;
+            }
+            color->hdr.dovi_trims[j] = tmp;
+        }
+    }
 #endif
 }
 
