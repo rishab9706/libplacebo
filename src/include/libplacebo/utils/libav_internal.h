@@ -1456,6 +1456,15 @@ PL_LIBAV_API bool pl_map_avframe_ex(pl_gpu gpu, struct pl_frame *out,
         if (sd) {
             const AVDOVIMetadata *metadata = (AVDOVIMetadata *) sd->data;
             pl_map_avdovi_metadata(&out->color, &out->repr, &priv->dovi, metadata);
+
+            struct pl_rect2df area_offset = {0};
+            pl_dovi_area_offset_from_av(&area_offset, metadata);
+            out->crop = (struct pl_rect2df) {
+                .x0 = area_offset.x0,
+                .y0 = area_offset.y0,
+                .x1 = frame->width - area_offset.x1,
+                .y1 = frame->height - area_offset.y1,
+            };
         }
 
 #ifdef PL_HAVE_LIBDOVI
