@@ -4072,6 +4072,10 @@ static bool find_interp_pair(const struct pl_frame_mix *images, int *out_a,
                               images->frames[a + 1]->rotation))
         return false;
 
+    // Nor frames with different crops, which would not line up.
+    if (!pl_rect2d_eq(images->frames[a]->crop, images->frames[a + 1]->crop))
+        return false;
+
     *out_a = a;
     *out_b = a + 1;
     *out_t = PL_CLAMP(-ts_a / frame_duration, 0.0, 1.0);
@@ -4175,6 +4179,10 @@ restart: ;
                   !(rr->errors & PL_RENDER_ERR_FRAME_INTERPOLATION) &&
                   find_interp_pair(images, &interp_a, &interp_b, &interp_t);
 
+    // All mixed frames are stretched to the same output rect, so only combine
+    // those sharing the visible frame's crop
+    const struct pl_frame *cropimg = PL_DEF(pl_frame_mix_current(images), refimg);
+
     // Traverse the input frames and determine/prepare the ones we need
     bool single_frame = (!interp && !params->frame_mixer) ||
                         images->num_frames == 1;
@@ -4189,6 +4197,11 @@ retry:
         // Combining images with different rotations is basically unfeasible
         if (pl_rotation_normalize(img->rotation - refimg->rotation)) {
             PL_TRACE(rr, "  -> Skipping: incompatible rotation");
+            continue;
+        }
+
+        if (!single_frame && !pl_rect2d_eq(img->crop, cropimg->crop)) {
+            PL_TRACE(rr, "  -> Skipping: different crop");
             continue;
         }
 
