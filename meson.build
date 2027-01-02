@@ -12,6 +12,8 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '429': 'add pl_dovi_area_offset_from_av',
+      '428': 'remove pl_hdr_letterbox_offsets',
       '427': 'add pl_frame_interp_params.bicubic',
       '426': 'add pl_frame_interp_fast_params',
       '425': 'replace PL_FRAME_INTERP_QUALITY/OCCLUSION by pl_frame_interp_params.visualize',

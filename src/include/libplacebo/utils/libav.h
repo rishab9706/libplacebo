@@ -145,6 +145,15 @@ PL_LIBAV_API void pl_map_avdovi_metadata(struct pl_color_space *color,
 // Helper function to check if Dolby Vision metadata can be mapped.
 // Always return `true`, as FEL is currently fully supported.
 PL_LIBAV_API bool pl_avdovi_metadata_supported(const AVDOVIMetadata *metadata);
+
+// Extract Dolby Vision Level 5 (L5) active area offsets from the metadata.
+// The offsets are in absolute pixel coordinates (left, right, top, bottom)
+// relative to the full frame dimensions. This corresponds to the L5
+// `active_area` syntax element in the Dolby Vision bitstream.
+//
+// If L5 metadata is not present, `out` is left unchanged.
+PL_LIBAV_API void pl_dovi_area_offset_from_av(struct pl_rect2df *out,
+                                              const AVDOVIMetadata *data);
 #endif
 
 // Helper function to test if a pixfmt would be supported by the GPU.

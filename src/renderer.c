@@ -3470,18 +3470,6 @@ static void fix_refs_and_rects(struct pass_state *pass)
     pl_rect2df_normalize(src);
     pl_rect2df_normalize(dst);
 
-    struct pl_hdr_letterbox_offsets *l5 = &image->color.hdr.active_area_offset;                                                   
-    if (l5->left_offset || l5->right_offset || l5->top_offset || l5->bottom_offset) {                                                                                                                            
-        // Shrink the source crop inwards                                                                                      
-        src->x0 += (float)l5->left_offset;                                                                                        
-        src->y0 += (float)l5->top_offset;                                                                                         
-        src->x1 -= (float)l5->right_offset;                                                                                       
-        src->y1 -= (float)l5->bottom_offset; 
-        
-        pl_rect2df_aspect_copy(dst, src, 0.0f);
-    }
-
-
     // Round the output rect and clip it to the framebuffer dimensions
     float rx0 = roundf(PL_CLAMP(dst->x0, 0.0, dst_w)),
           ry0 = roundf(PL_CLAMP(dst->y0, 0.0, dst_h)),
@@ -4084,6 +4072,10 @@ static bool find_interp_pair(const struct pl_frame_mix *images, int *out_a,
                               images->frames[a + 1]->rotation))
         return false;
 
+    // Nor frames with different crops, which would not line up.
+    if (!pl_rect2d_eq(images->frames[a]->crop, images->frames[a + 1]->crop))
+        return false;
+
     *out_a = a;
     *out_b = a + 1;
     *out_t = PL_CLAMP(-ts_a / frame_duration, 0.0, 1.0);
@@ -4187,6 +4179,10 @@ restart: ;
                   !(rr->errors & PL_RENDER_ERR_FRAME_INTERPOLATION) &&
                   find_interp_pair(images, &interp_a, &interp_b, &interp_t);
 
+    // All mixed frames are stretched to the same output rect, so only combine
+    // those sharing the visible frame's crop
+    const struct pl_frame *cropimg = PL_DEF(pl_frame_mix_current(images), refimg);
+
     // Traverse the input frames and determine/prepare the ones we need
     bool single_frame = (!interp && !params->frame_mixer) ||
                         images->num_frames == 1;
@@ -4201,6 +4197,11 @@ retry:
         // Combining images with different rotations is basically unfeasible
         if (pl_rotation_normalize(img->rotation - refimg->rotation)) {
             PL_TRACE(rr, "  -> Skipping: incompatible rotation");
+            continue;
+        }
+
+        if (!single_frame && !pl_rect2d_eq(img->crop, cropimg->crop)) {
+            PL_TRACE(rr, "  -> Skipping: different crop");
             continue;
         }
 
